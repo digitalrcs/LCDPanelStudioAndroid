@@ -1,17 +1,17 @@
-# Validation — Android preview 0.1.0
+# Validation — Android preview 0.2.0
 
 ## Automated and emulator checks
 
 Development environment: Windows, JDK 21, Android Gradle Plugin 8.9.2, Gradle 8.11.1, compile/target SDK 35. Emulator: Pixel 3a, Android 13 / API 33.
 
-- 14 JVM test cases pass: Windows golden query frame, checksum/sequence bounds, all notification split positions, noise/corruption resynchronization, invalid frame lengths, bounded buffering, TLV length boundaries/malformed fields, RGB palette thresholds/row packing, raw RGB fallback, upload reassembly (including 62,736 and 120,123 byte resources), temporary/saved slot targeting, input bounds, and clock bytes.
-- 7 Android instrumentation tests pass: still/scrolling text rendering; independent Android GIF decoding with frame colors and timing; byte-identical GIF import and size rejection; still-image fit/stretch; navigation and blocked offline send; dictionary resets with all 16,384 decoded pixels compared; drawing-grid redraw color regression.
-- Debug build and Android lint complete successfully (no lint errors). Remaining lint warnings include English-only strings, target SDK version, and version-specific manifest attributes.
-- Signed release APK built and verified with Android apksigner; installed and launched in the emulator. Portrait editor and landscape drawing layout visually inspected. Saved-design creation and reopening exercised in the installed release. Drawing recovery verified after backgrounding, force-stop/relaunch, and an in-place signed APK update.
-- Generated default scrolling message measured 51,227 bytes after LZW compression (544,695 bytes before). Imported GIF bytes remain unchanged.
-- Release signing certificate SHA-256: `bed0e0405d973db0738e7b69abe340273bc938a2ef08c64d5acf4a8bbdddda30`.
+- **21 JVM tests pass:** 14 protocol regressions plus numeric release/preview ordering and five letter-style edit/selection boundary tests. Protocol cases cover framing, checksum/sequence bounds, incremental notifications, corruption recovery, TLVs, raster packing, upload reassembly, slot targeting, and clock bytes.
+- **15 Android instrumentation tests pass:** text and per-letter raster/scroll colors, exact indexed GIF colors, independent GIF decoding/timing/pixels, image scaling, GIF resizing/frame timing, video conversion, editable project round-trip, preserving text projects while viewing non-editor tabs, navigation/offline send, drawing redraw, release-channel/asset validation, and staged-library hash/traversal/cancellation failures.
+- **One additional opt-in live integration test passes:** download the public 24,715,466-byte artwork ZIP, verify and install all 843 items, load every item at 96 × 20, download/check the published APK, reject a release APK as an updater for the separate debug package. Normal tests skip this network-dependent test.
+- Release build and Android lint pass with **0 errors**. Warnings include localization, version-specific APIs/attributes, and target SDK advice; see generated reports when building.
+- Release signing verified with Android `apksigner`. Certificate SHA-256: `bed0e0405d973db0738e7b69abe340273bc938a2ef08c64d5acf4a8bbdddda30` (same identity as 0.1).
+- Earlier 0.1 release checks covered portrait/landscape layout, saved-design reopening, and drawing persistence across backgrounding, force-stop, and in-place signed installation.
 
-The JVM byte fixtures are checked against the Windows implementation. The Android decoder independently validates generated GIF timing and frame pixels. Neither software checks nor successful command acknowledgments prove correct panel display behavior.
+The JVM byte fixtures are checked against the Windows implementation. Android's decoder independently validates generated GIF timing and pixels. Software checks and successful command acknowledgments do not prove correct physical-panel display behavior.
 
 ## Physical-phone checklist — not yet performed
 

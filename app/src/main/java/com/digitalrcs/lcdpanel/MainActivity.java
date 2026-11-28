@@ -19,6 +19,7 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
@@ -56,10 +57,16 @@ public final class MainActivity extends Activity {
   private EditText dimensionW, dimensionH;
   private final ArrayList<View> pages = new ArrayList<>();
   private final ArrayList<Button> tabs = new ArrayList<>();
-  private int tab = 0, width = 96, height = 20;
+  private int tab = 0, editorTab = 0, width = 96, height = 20;
   private Artwork artwork;
   private Bitmap drawing;
   private byte[] imageBytes;
+  private TextColors textColors = new TextColors(0);
+  private EditText letterColor;
+  private OnlineFeatures online;
+  private Switch boldText;
+  private Spinner textFont;
+  private JSONObject projectToExport;
   private final Runnable stopScanTask = () -> stopScan(true);
 
   interface Work {
@@ -72,11 +79,14 @@ public final class MainActivity extends Activity {
     panel =
         new PanelConnection(
             () -> ui(() -> connectionLabel.setText("Disconnected · reconnect to send")));
+    online = new OnlineFeatures(this);
     build();
     restoreDraft();
     showTab(0);
     adaptLayout();
     status("Ready to create. Connect a panel when you want to send.");
+    restoreUpdateRecovery();
+    online.initialize();
   }
 
   private void build() {
@@ -108,7 +118,7 @@ public final class MainActivity extends Activity {
     HorizontalScrollView nav = new HorizontalScrollView(this);
     nav.setHorizontalScrollBarEnabled(false);
     LinearLayout row = row();
-    String[] names = {"Text", "Image", "Draw", "Saved", "Panel", "Connect"};
+    String[] names = {"Text", "Image", "Draw", "Saved", "Panel", "Connect", "Library", "Updates"};
     for (int i = 0; i < names.length; i++) {
       final int n = i;
       Button b = button(names[i], () -> showTab(n));
@@ -129,6 +139,8 @@ public final class MainActivity extends Activity {
     pages.add(savedPage());
     pages.add(panelPage());
     pages.add(connectPage());
+    pages.add(online.libraryPage());
+    pages.add(online.updatesPage());
     footer = column();
     footer.setPadding(0, dp(8), 0, 0);
     temporary = new Switch(this);
@@ -171,6 +183,20 @@ public final class MainActivity extends Activity {
     message = input("Your message", "HELLO, ANDROID!", false);
     message.setMaxLines(3);
     message.setFilters(new InputFilter[] {new InputFilter.LengthFilter(500)});
+    message.setSelectAllOnFocus(false);
+    textColors = new TextColors(message.length());
+    message.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          public void onTextChanged(CharSequence s, int start, int before, int count) {
+            textColors = textColors.edit(start, before, count);
+          }
+
+          public void afterTextChanged(Editable e) {
+            updateTextSpans();
+          }
+        });
     p.addView(message);
     LinearLayout colors = row();
     foreground = input("Text color", "#65E4BA", false);
@@ -184,12 +210,44 @@ public final class MainActivity extends Activity {
     sizes.addView(labeled("Font size · pixels", fontSize), weight());
     sizes.addView(labeled("Scroll speed · 1–11", speed), weight());
     p.addView(sizes);
+    textFont = new Spinner(this);
+    textFont.setAdapter(
+        new ArrayAdapter<>(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            new String[] {"Monospace", "Sans serif", "Serif"}));
+    p.addView(textFont);
+    boldText = new Switch(this);
+    boldText.setText("Bold text");
+    boldText.setChecked(true);
+    p.addView(boldText);
     scrolling = new Switch(this);
     scrolling.setText("Scroll from right to left");
     scrolling.setChecked(true);
     p.addView(scrolling);
     p.addView(button("Update preview", () -> prepare(false)));
     p.addView(button("Save design to phone", this::saveDesign));
+    p.addView(label("Color selected letters", 18, INK));
+    p.addView(
+        label(
+            "Select part of the message, or place the cursor on a letter. At the end, the last"
+                + " letter is used.",
+            13,
+            MUTED));
+    letterColor = input("Selected-letter color", "#FF4545", false);
+    p.addView(letterColor);
+    p.addView(button("Choose letter color…", () -> chooseColor(letterColor)));
+    p.addView(button("Apply to letters", () -> applyLetters(0)));
+    p.addView(button("Apply to backgrounds", () -> applyLetters(1)));
+    p.addView(button("Rainbow letters", () -> applyLetters(2)));
+    p.addView(button("Use defaults for selection", () -> applyLetters(3)));
+    p.addView(
+        button(
+            "Select all letters",
+            () -> {
+              message.requestFocus();
+              message.selectAll();
+            }));
     return p;
   }
 
@@ -197,8 +255,8 @@ public final class MainActivity extends Activity {
     LinearLayout p =
         page(
             "Your artwork, on the panel",
-            "Import PNG or JPEG images. Animated GIFs must match the panel dimensions; their"
-                + " original colors and timing are preserved.");
+            "Import images, animated GIFs, or a video up to 15 seconds. Panel-sized GIFs are"
+                + " preserved; other artwork is resized to fit.");
     fit = new Spinner(this);
     fit.setAdapter(
         new ArrayAdapter<>(
@@ -206,6 +264,16 @@ public final class MainActivity extends Activity {
             android.R.layout.simple_spinner_dropdown_item,
             new String[] {"Fit · keep whole image", "Fill · crop edges", "Stretch"}));
     p.addView(fit);
+    p.addView(
+        button(
+            "Choose video (up to 15 seconds)",
+            () ->
+                startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .setType("video/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),
+                    22)));
+    p.addView(button("Browse downloadable artwork", () -> showTab(6)));
     p.addView(
         button(
             "Choose image or GIF",
@@ -282,6 +350,29 @@ public final class MainActivity extends Activity {
             "Saved designs work offline and stay on this phone until you delete them or uninstall"
                 + " the app.");
     p.addView(button("Open saved design", this::openSaved));
+    p.addView(
+        button(
+            "Open .lcdpanel project",
+            () ->
+                startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .setType("*/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE),
+                    32)));
+    p.addView(
+        button(
+            "Export .lcdpanel project",
+            () ->
+                safe(
+                    () -> {
+                      projectToExport = captureProject().json();
+                      startActivityForResult(
+                          new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                              .setType("application/json")
+                              .addCategory(Intent.CATEGORY_OPENABLE)
+                              .putExtra(Intent.EXTRA_TITLE, "My-design.lcdpanel"),
+                          33);
+                    })));
     p.addView(button("Save current preview", this::saveDesign));
     p.addView(
         label(
@@ -437,6 +528,68 @@ public final class MainActivity extends Activity {
                 + " accepted; check the physical display.",
             13,
             MUTED));
+    p.addView(
+        button(
+            "Read current playlist",
+            () ->
+                run(
+                    "Reading playlist",
+                    () -> {
+                      byte[] data = panel.query(54);
+                      StringBuilder list = new StringBuilder();
+                      for (int i = 2; i < data.length; i++) {
+                        if (i > 2) list.append(", ");
+                        list.append((data[i] & 255) + 1);
+                      }
+                      ui(
+                          () ->
+                              new AlertDialog.Builder(this)
+                                  .setTitle("Panel playlist")
+                                  .setMessage(
+                                      list.length() == 0
+                                          ? "No playlist entries reported. This is not a"
+                                              + " stored-program inventory."
+                                          : list.toString())
+                                  .setPositiveButton("Close", null)
+                                  .show());
+                    })));
+    p.addView(
+        button(
+            "Delete all 90 stored programs…",
+            () ->
+                new AlertDialog.Builder(this)
+                    .setTitle("Delete all stored programs?")
+                    .setMessage(
+                        "Programs 1–90, including preloaded artwork in those slots, will be"
+                            + " deleted. This cannot be undone. Your phone library is kept.")
+                    .setNegativeButton("Keep programs", null)
+                    .setPositiveButton(
+                        "Delete all 90",
+                        (d, w) -> {
+                          byte[] ids = new byte[91];
+                          for (int i = 0; i < 90; i++) ids[i + 1] = (byte) i;
+                          command(
+                              "Deletion acknowledged; storage cannot be verified",
+                              Protocol.tlv(8, ids));
+                        })
+                    .show()));
+    p.addView(label("Firmware games", 18, INK));
+    String[] games = {
+      "Game 1",
+      "Game 2",
+      "Start / resume game",
+      "Pause game",
+      "Exit game",
+      "← Left",
+      "↑ Up",
+      "↓ Down",
+      "Right →"
+    };
+    int[] controls = {128, 129, 115, 112, 101, 37, 38, 40, 39};
+    for (int i = 0; i < games.length; i++) {
+      final int value = controls[i];
+      p.addView(button(games[i], () -> command("Game control accepted", Protocol.tlv(48, value))));
+    }
     return p;
   }
 
@@ -447,6 +600,8 @@ public final class MainActivity extends Activity {
             "Power the panel and close any other phone or Windows app connected to it. Tap Scan,"
                 + " then select your panel.");
     p.addView(button("Scan for panels", this::scan));
+    p.addView(button("Artwork library", () -> showTab(6)));
+    p.addView(button("Application updates", () -> showTab(7)));
     p.addView(
         button(
             "Disconnect",
@@ -498,7 +653,9 @@ public final class MainActivity extends Activity {
                         Uri.parse("package:" + getPackageName())))));
     p.addView(
         label(
-            "LCD Panel Studio 0.1.0 · DigitalRCS.com\n"
+            "LCD Panel Studio "
+                + online.version()
+                + " · DigitalRCS.com\n"
                 + "Independent Android controller. Compatible protocol: FFF0 / FFF1 / FFF2. Keep"
                 + " the app in the foreground during transfers.",
             13,
@@ -529,6 +686,7 @@ public final class MainActivity extends Activity {
     if (tab == 2 && preview.bitmap() != null)
       drawing = preview.bitmap().copy(Bitmap.Config.ARGB_8888, true);
     tab = n;
+    if (n <= 2) editorTab = n;
     content.removeAllViews();
     content.addView(pages.get(n));
     for (int i = 0; i < tabs.size(); i++) {
@@ -551,6 +709,10 @@ public final class MainActivity extends Activity {
     final int mode = fit.getSelectedItemPosition();
     final Artwork current = artwork;
     final String text = message.getText().toString();
+    final TextColors styles = textColors.copy();
+    final boolean bold = boldText.isChecked();
+    final String family =
+        new String[] {"monospace", "sans-serif", "serif"}[textFont.getSelectedItemPosition()];
     final boolean scroll = scrolling.isChecked();
     final int size = source == 0 ? number(fontSize, 4, 128) : 16,
         rate = source == 0 ? number(speed, 1, 11) : 6;
@@ -558,7 +720,8 @@ public final class MainActivity extends Activity {
         bg = source == 0 ? parseColor(background) : 0;
     return () -> {
       Artwork a;
-      if (source == 0) a = Artwork.text(text, size, fg, bg, scroll, rate, w, h);
+      if (source == 0)
+        a = Artwork.text(text, size, fg, bg, scroll, rate, w, h, styles, family, bold);
       else if (source == 1) {
         if (data == null) throw new IllegalArgumentException("Choose an image or GIF first");
         a = Artwork.image(data, w, h, mode);
@@ -639,63 +802,82 @@ public final class MainActivity extends Activity {
   private void saveDesign() {
     safe(
         () -> {
-          Work prepare =
-              preparation(
-                  a ->
-                      ui(
-                          () -> {
-                            EditText name = input("Design name", "My panel design", false);
-                            new AlertDialog.Builder(this)
-                                .setTitle("Save on this phone")
-                                .setView(name)
-                                .setNegativeButton("Cancel", null)
-                                .setPositiveButton(
-                                    "Save",
-                                    (d, v) -> {
-                                      String title = name.getText().toString().trim();
-                                      run(
-                                          "Saving design",
-                                          () -> {
-                                            JSONObject json = new JSONObject();
-                                            json.put("name", title.isEmpty() ? "Untitled" : title);
-                                            json.put("width", a.width);
-                                            json.put("height", a.height);
-                                            json.put(
-                                                "resource",
-                                                Base64.encodeToString(a.resource, Base64.NO_WRAP));
-                                            ByteArrayOutputStream png = new ByteArrayOutputStream();
-                                            a.preview.compress(Bitmap.CompressFormat.PNG, 100, png);
-                                            json.put(
-                                                "preview",
-                                                Base64.encodeToString(
-                                                    png.toByteArray(), Base64.NO_WRAP));
-                                            File dir = new File(getFilesDir(), "designs");
-                                            if (!dir.isDirectory() && !dir.mkdirs())
-                                              throw new IOException("Cannot create design folder");
-                                            atomicWrite(
-                                                new File(dir, UUID.randomUUID() + ".json"),
-                                                json.toString()
-                                                    .getBytes(
-                                                        java.nio.charset.StandardCharsets.UTF_8));
-                                          });
-                                    })
-                                .show();
-                          }));
-          run("Preparing design", prepare);
+          JSONObject editor = captureProject().json();
+          Artwork[] prepared = new Artwork[1];
+          Work work = preparation(a -> prepared[0] = a);
+          run(
+              "Preparing design",
+              work,
+              () -> {
+                EditText name = input("Design name", "My panel design", false);
+                new AlertDialog.Builder(this)
+                    .setTitle("Save on this phone")
+                    .setView(name)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(
+                        "Save",
+                        (dialog, which) -> {
+                          String title = name.getText().toString().trim();
+                          run(
+                              "Saving design",
+                              () -> {
+                                JSONObject json = artworkJson(prepared[0]);
+                                json.put("name", title.isEmpty() ? "Untitled" : title);
+                                json.put("project", editor);
+                                File dir = new File(getFilesDir(), "designs");
+                                if (!dir.isDirectory() && !dir.mkdirs())
+                                  throw new IOException("Cannot create design folder");
+                                atomicWrite(
+                                    new File(dir, UUID.randomUUID() + ".json"),
+                                    json.toString()
+                                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                              });
+                        })
+                    .show();
+              });
         });
   }
 
+  private JSONObject artworkJson(Artwork a) throws Exception {
+    JSONObject json = new JSONObject();
+    json.put("width", a.width);
+    json.put("height", a.height);
+    json.put("resource", Base64.encodeToString(a.resource, Base64.NO_WRAP));
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    a.preview.compress(Bitmap.CompressFormat.PNG, 100, png);
+    json.put("preview", Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP));
+    return json;
+  }
+
+  private Artwork artworkFromJson(JSONObject json) throws Exception {
+    int w = json.getInt("width"), h = json.getInt("height");
+    if (w < 1 || w > 512 || h < 1 || h > 512) throw new IOException("Invalid design dimensions");
+    byte[] resource = Base64.decode(json.getString("resource"), Base64.DEFAULT),
+        png = Base64.decode(json.getString("preview"), Base64.DEFAULT);
+    if (resource.length < 1 || resource.length > 8_000_000)
+      throw new IOException("Invalid design size");
+    BitmapFactory.Options options = new BitmapFactory.Options();
+    options.inJustDecodeBounds = true;
+    BitmapFactory.decodeByteArray(png, 0, png.length, options);
+    if (options.outWidth != w || options.outHeight != h)
+      throw new IOException("Invalid design preview size");
+    Bitmap bitmap = BitmapFactory.decodeByteArray(png, 0, png.length);
+    if (bitmap == null) throw new IOException("Invalid design preview");
+    return new Artwork(w, h, resource, bitmap);
+  }
+
   private void openSaved() {
-    File[] files = new File(getFilesDir(), "designs").listFiles((d, n) -> n.endsWith(".json"));
+    File[] files =
+        new File(getFilesDir(), "designs").listFiles((dir, name) -> name.endsWith(".json"));
     if (files == null || files.length == 0) {
       status("No saved designs yet. Create a design, then save it here.");
       return;
     }
     Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+    String[] names = new String[files.length];
     run(
         "Reading saved designs",
         () -> {
-          String[] names = new String[files.length];
           for (int i = 0; i < files.length; i++) {
             try {
               names[i] = readDesign(files[i]).optString("name", "Untitled");
@@ -703,80 +885,71 @@ public final class MainActivity extends Activity {
               names[i] = "Unreadable design";
             }
           }
-          ui(
-              () ->
-                  new AlertDialog.Builder(this)
-                      .setTitle("Saved designs")
-                      .setItems(
-                          names,
-                          (d, index) ->
-                              new AlertDialog.Builder(this)
-                                  .setTitle(names[index])
-                                  .setNegativeButton("Cancel", null)
-                                  .setNeutralButton(
-                                      "Delete…",
-                                      (dialog, which) ->
-                                          new AlertDialog.Builder(this)
-                                              .setTitle("Delete saved design?")
-                                              .setMessage(names[index])
-                                              .setNegativeButton("Keep", null)
-                                              .setPositiveButton(
-                                                  "Delete",
-                                                  (q, x) ->
-                                                      status(
-                                                          files[index].delete()
-                                                              ? "Design deleted"
-                                                              : "Could not delete design"))
-                                              .show())
-                                  .setPositiveButton(
-                                      "Open",
-                                      (dialog, which) ->
-                                          run(
-                                              "Opening design",
-                                              () -> {
-                                                JSONObject json = readDesign(files[index]);
-                                                int w = json.getInt("width"),
-                                                    h = json.getInt("height");
-                                                if (w < 1 || w > 512 || h < 1 || h > 512)
-                                                  throw new IOException(
-                                                      "Invalid design dimensions");
-                                                byte[]
-                                                    resource =
-                                                        Base64.decode(
-                                                            json.getString("resource"),
-                                                            Base64.DEFAULT),
-                                                    png =
-                                                        Base64.decode(
-                                                            json.getString("preview"),
-                                                            Base64.DEFAULT);
-                                                if (resource.length < 1
-                                                    || resource.length > 8_000_000)
-                                                  throw new IOException("Invalid design size");
-                                                Bitmap bitmap =
-                                                    BitmapFactory.decodeByteArray(
-                                                        png, 0, png.length);
-                                                if (bitmap == null
-                                                    || bitmap.getWidth() != w
-                                                    || bitmap.getHeight() != h)
-                                                  throw new IOException("Invalid design preview");
-                                                Artwork a = new Artwork(w, h, resource, bitmap);
-                                                ui(
-                                                    () -> {
-                                                      artwork = a;
-                                                      preview.setArtwork(a);
-                                                      dimensionLabel.setText(
-                                                          w + " × " + h + " pixels · saved design");
-                                                    });
-                                              }))
-                                  .show())
-                      .show());
+        },
+        () -> {
+          new AlertDialog.Builder(this)
+              .setTitle("Saved designs")
+              .setItems(
+                  names,
+                  (dialog, index) -> {
+                    new AlertDialog.Builder(this)
+                        .setTitle(names[index])
+                        .setNegativeButton("Cancel", null)
+                        .setNeutralButton(
+                            "Delete…",
+                            (d, w) ->
+                                new AlertDialog.Builder(this)
+                                    .setTitle("Delete saved design?")
+                                    .setMessage(names[index])
+                                    .setNegativeButton("Keep", null)
+                                    .setPositiveButton(
+                                        "Delete",
+                                        (q, x) ->
+                                            status(
+                                                files[index].delete()
+                                                    ? "Design deleted"
+                                                    : "Could not delete design"))
+                                    .show())
+                        .setPositiveButton("Open", (d, w) -> loadSaved(files[index]))
+                        .show();
+                  })
+              .show();
+        });
+  }
+
+  private void loadSaved(File file) {
+    Artwork[] art = new Artwork[1], media = new Artwork[1];
+    PanelProject[] project = new PanelProject[1];
+    boolean connected = panel.isReady();
+    int w = width, h = height;
+    run(
+        "Opening design",
+        () -> {
+          JSONObject json = readDesign(file);
+          art[0] = artworkFromJson(json);
+          if (json.has("project")) {
+            project[0] = PanelProject.parse(json.getJSONObject("project"));
+            if (connected && (project[0].width != w || project[0].height != h))
+              throw new IOException("Disconnect before opening a design with different dimensions");
+            if (project[0].media != null)
+              media[0] =
+                  Artwork.image(
+                      project[0].media, project[0].width, project[0].height, project[0].fit);
+          }
+        },
+        () -> {
+          if (project[0] != null) applyProject(project[0], media[0]);
+          else editorTab = -1;
+          artwork = art[0];
+          preview.setArtwork(art[0]);
+          dimensionLabel.setText(art[0].width + " × " + art[0].height + " pixels · saved design");
         });
   }
 
   private JSONObject readDesign(File file) throws Exception {
     try (InputStream in = new FileInputStream(file)) {
       return new JSONObject(
-          new String(Artwork.read(in, 12_000_000), java.nio.charset.StandardCharsets.UTF_8));
+          new String(Artwork.read(in, 60_000_000), java.nio.charset.StandardCharsets.UTF_8));
     }
   }
 
@@ -918,12 +1091,67 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == 30) {
+      if (getPackageManager().canRequestPackageInstalls()) online.install();
+      else status("Install permission was not granted. Your downloaded update is kept.");
+      return;
+    }
     if (request == 11) {
       if (result == RESULT_OK) scan();
       return;
     }
     if (result != RESULT_OK || data == null || data.getData() == null) return;
     Uri uri = data.getData();
+    if (request == 22) {
+      int w = width, h = height, mode = fit.getSelectedItemPosition();
+      Artwork[] a = new Artwork[1];
+      run(
+          "Converting video",
+          () -> a[0] = Artwork.video(this, uri, w, h, mode),
+          () -> useImported(a[0].resource, a[0]));
+    }
+    if (request == 32) {
+      PanelProject[] project = new PanelProject[1];
+      Artwork[] media = new Artwork[1];
+      boolean connected = panel.isReady();
+      int w = width, h = height;
+      run(
+          "Opening project",
+          () -> {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+              project[0] =
+                  PanelProject.parse(
+                      new JSONObject(
+                          new String(
+                              Artwork.read(in, 45_000_000),
+                              java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            if (connected && (project[0].width != w || project[0].height != h))
+              throw new IOException(
+                  "Disconnect before opening a project with different dimensions");
+            if (project[0].media != null)
+              media[0] =
+                  Artwork.image(
+                      project[0].media, project[0].width, project[0].height, project[0].fit);
+          },
+          () -> {
+            applyProject(project[0], media[0]);
+            if (tab == 0) prepare(false);
+          });
+    }
+    if (request == 33) {
+      JSONObject json = projectToExport;
+      projectToExport = null;
+      if (json != null)
+        run(
+            "Exporting project",
+            () -> {
+              try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException("Cannot write project");
+                out.write(json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+              }
+            });
+    }
     if (request == 20) {
       int w = width, h = height, mode = fit.getSelectedItemPosition();
       run(
@@ -960,7 +1188,11 @@ public final class MainActivity extends Activity {
     run(title, () -> panel.command(payload));
   }
 
-  private void run(String title, Work work) {
+  void run(String title, Work work) {
+    run(title, work, () -> {});
+  }
+
+  void run(String title, Work work, Runnable success) {
     if (busy) return;
     stopScan(false);
     busy = true;
@@ -975,15 +1207,20 @@ public final class MainActivity extends Activity {
         worker.submit(
             () -> {
               String outcome = title + " complete";
+              boolean completed = false;
               try {
                 work.run();
+                ReleaseDownloads.cancelled();
+                completed = true;
               } catch (Exception e) {
                 Throwable cause = e;
                 while (cause.getCause() != null) cause = cause.getCause();
                 outcome =
-                    cause instanceof InterruptedException || cause instanceof CancellationException
+                    cause instanceof InterruptedException
+                            || cause instanceof CancellationException
+                            || cause instanceof InterruptedIOException
                         ? "Cancelled. Reconnect and resend the full design if a transfer was"
-                              + " started."
+                            + " started."
                         : cause instanceof TimeoutException
                             ? "Panel timed out. Check power, move closer, then reconnect."
                             : "Could not finish: "
@@ -992,6 +1229,7 @@ public final class MainActivity extends Activity {
                                     : cause.getMessage());
               } finally {
                 String result = outcome;
+                boolean ok = completed;
                 ui(
                     () -> {
                       busy = false;
@@ -1005,6 +1243,7 @@ public final class MainActivity extends Activity {
                       if (!panel.isReady())
                         connectionLabel.setText("Offline studio · tap to connect");
                       status(result);
+                      if (ok) success.run();
                     });
               }
             });
@@ -1025,14 +1264,14 @@ public final class MainActivity extends Activity {
         enable(((ViewGroup) view).getChildAt(i), value);
   }
 
-  private void ui(Runnable r) {
+  void ui(Runnable r) {
     main.post(
         () -> {
           if (!destroyed) r.run();
         });
   }
 
-  private void safe(Work w) {
+  void safe(Work w) {
     try {
       w.run();
     } catch (Exception e) {
@@ -1040,7 +1279,7 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private void status(String text) {
+  void status(String text) {
     if (status != null) status.setText(text);
   }
 
@@ -1085,13 +1324,13 @@ public final class MainActivity extends Activity {
     return box;
   }
 
-  private LinearLayout column() {
+  LinearLayout column() {
     LinearLayout l = new LinearLayout(this);
     l.setOrientation(LinearLayout.VERTICAL);
     return l;
   }
 
-  private LinearLayout row() {
+  LinearLayout row() {
     LinearLayout l = new LinearLayout(this);
     l.setOrientation(LinearLayout.HORIZONTAL);
     l.setGravity(Gravity.CENTER_VERTICAL);
@@ -1102,7 +1341,7 @@ public final class MainActivity extends Activity {
     return new LinearLayout.LayoutParams(0, -2, 1);
   }
 
-  private LinearLayout page(String title, String description) {
+  LinearLayout page(String title, String description) {
     LinearLayout p = column();
     p.setPadding(0, dp(10), 0, dp(12));
     p.addView(label(title, 19, INK));
@@ -1110,7 +1349,7 @@ public final class MainActivity extends Activity {
     return p;
   }
 
-  private TextView label(String text, int size, int color) {
+  TextView label(String text, int size, int color) {
     TextView v = new TextView(this);
     v.setText(text);
     v.setTextSize(size);
@@ -1119,7 +1358,7 @@ public final class MainActivity extends Activity {
     return v;
   }
 
-  private EditText input(String hint, String value, boolean numeric) {
+  EditText input(String hint, String value, boolean numeric) {
     EditText v = new EditText(this);
     v.setHint(hint);
     v.setContentDescription(hint);
@@ -1133,7 +1372,7 @@ public final class MainActivity extends Activity {
     return v;
   }
 
-  private Button button(String text, Runnable action) {
+  Button button(String text, Runnable action) {
     Button b = new Button(this);
     b.setText(text);
     b.setTextSize(13);
@@ -1145,7 +1384,7 @@ public final class MainActivity extends Activity {
     return b;
   }
 
-  private int dp(int n) {
+  int dp(int n) {
     return Math.round(n * getResources().getDisplayMetrics().density);
   }
 
@@ -1165,6 +1404,15 @@ public final class MainActivity extends Activity {
   private void restoreDraft() {
     android.content.SharedPreferences prefs = getPreferences(0);
     message.setText(prefs.getString("message", "HELLO, ANDROID!"));
+    try {
+      textColors =
+          PanelProject.colors(new JSONArray(prefs.getString("textColors", "[]")), message.length());
+    } catch (Exception ignored) {
+      textColors = new TextColors(message.length());
+    }
+    updateTextSpans();
+    boldText.setChecked(prefs.getBoolean("bold", true));
+    textFont.setSelection(Math.max(0, Math.min(2, prefs.getInt("font", 0))));
     foreground.setText(prefs.getString("foreground", "#65E4BA"));
     background.setText(prefs.getString("background", "#000000"));
     fontSize.setText(prefs.getString("fontSize", "16"));
@@ -1181,9 +1429,215 @@ public final class MainActivity extends Activity {
     dimensionLabel.setText(width + " × " + height + " pixels · preview");
   }
 
+  int canvasWidth() {
+    return width;
+  }
+
+  int canvasHeight() {
+    return height;
+  }
+
+  int fitMode() {
+    return fit.getSelectedItemPosition();
+  }
+
+  void downloadProgress(String title, int percent) {
+    ui(
+        () -> {
+          progress.setIndeterminate(false);
+          progress.setProgress(percent);
+          status(title + " · " + percent + "%");
+        });
+  }
+
+  void useImported(byte[] data, Artwork a) {
+    imageBytes = data;
+    artwork = a;
+    showTab(1);
+    preview.setArtwork(a);
+    dimensionLabel.setText(
+        a.width + " × " + a.height + " pixels · " + a.resource.length + " bytes");
+  }
+
+  private void chooseColor(EditText target) {
+    String[] colors = {
+      "#FF4545", "#FFA43A", "#FFE54F", "#65E4BA", "#43B6FF", "#BB82FF", "#FF70CB", "#FFFFFF",
+      "#000000"
+    };
+    new AlertDialog.Builder(this)
+        .setTitle("Choose a color")
+        .setItems(
+            new String[] {
+              "Red", "Orange", "Yellow", "Mint", "Blue", "Purple", "Pink", "White", "Black"
+            },
+            (d, i) -> target.setText(colors[i]))
+        .setNegativeButton("Cancel", null)
+        .show();
+  }
+
+  private void applyLetters(int mode) {
+    safe(
+        () -> {
+          String text = message.getText().toString();
+          int start = message.getSelectionStart(), end = message.getSelectionEnd();
+          if (mode == 2) textColors.rainbow(text, start, end);
+          else if (mode == 3) textColors.reset(text, start, end);
+          else textColors.apply(text, start, end, parseColor(letterColor), mode == 1);
+          updateTextSpans();
+          prepare(false);
+        });
+  }
+
+  private void updateTextSpans() {
+    Editable e = message.getText();
+    for (android.text.style.ForegroundColorSpan span :
+        e.getSpans(0, e.length(), android.text.style.ForegroundColorSpan.class)) e.removeSpan(span);
+    for (android.text.style.BackgroundColorSpan span :
+        e.getSpans(0, e.length(), android.text.style.BackgroundColorSpan.class)) e.removeSpan(span);
+    for (int i = 0; i < textColors.foreground.length; i++) {
+      if (textColors.foreground[i] != null)
+        e.setSpan(
+            new android.text.style.ForegroundColorSpan(textColors.foreground[i]),
+            i,
+            i + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      if (textColors.background[i] != null)
+        e.setSpan(
+            new android.text.style.BackgroundColorSpan(textColors.background[i]),
+            i,
+            i + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+  }
+
+  private PanelProject captureProject() throws Exception {
+    PanelProject p = new PanelProject();
+    p.width = width;
+    p.height = height;
+    p.text = message.getText().toString();
+    p.size = number(fontSize, 4, 128);
+    p.speed = number(speed, 1, 11);
+    parseColor(foreground);
+    parseColor(background);
+    p.foreground = foreground.getText().toString().trim();
+    p.background = background.getText().toString().trim();
+    p.colors = textColors.copy();
+    p.bold = boldText.isChecked();
+    p.font = new String[] {"monospace", "sans-serif", "serif"}[textFont.getSelectedItemPosition()];
+    p.scroll = scrolling.isChecked();
+    p.fit = fit.getSelectedItemPosition();
+    p.playlist = playlist.getText().toString();
+    p.tab = editorTab >= 0 ? editorTab : 0;
+    p.drawing = Artwork.rgb(drawing == null ? blank(width, height) : drawing);
+    p.media = imageBytes;
+    if (editorTab < 0 && artwork != null) {
+      p.width = artwork.width;
+      p.height = artwork.height;
+      p.drawing = Artwork.rgb(artwork.preview);
+      p.tab = 1;
+      if (artwork.resource[0] == 'G') p.media = artwork.resource;
+      else {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        artwork.preview.compress(Bitmap.CompressFormat.PNG, 100, out);
+        p.media = out.toByteArray();
+      }
+    }
+    if (p.media != null) {
+      if (p.media.length > 3 && p.media[0] == 'G' && p.media[1] == 'I') p.mediaExtension = ".gif";
+      else if (p.media.length > 2 && (p.media[0] & 255) == 255 && (p.media[1] & 255) == 216)
+        p.mediaExtension = ".jpg";
+      else if (p.media.length > 2 && p.media[0] == 'B' && p.media[1] == 'M')
+        p.mediaExtension = ".bmp";
+      else p.mediaExtension = ".png";
+    }
+    return p;
+  }
+
+  private void applyProject(PanelProject p, Artwork media) {
+    width = p.width;
+    height = p.height;
+    dimensionW.setText(String.valueOf(width));
+    dimensionH.setText(String.valueOf(height));
+    message.setText(p.text);
+    textColors = p.colors;
+    updateTextSpans();
+    foreground.setText(p.foreground);
+    background.setText(p.background);
+    fontSize.setText(String.valueOf(p.size));
+    speed.setText(String.valueOf(p.speed));
+    scrolling.setChecked(p.scroll);
+    boldText.setChecked(p.bold);
+    String family = p.font.toLowerCase(Locale.ROOT);
+    textFont.setSelection(
+        family.equals("sans-serif") || family.contains("arial")
+            ? 1
+            : family.equals("serif") || family.contains("times") ? 2 : 0);
+    fit.setSelection(p.fit);
+    playlist.setText(p.playlist);
+    drawing = p.drawingBitmap();
+    imageBytes = p.media;
+    artwork = media;
+    showTab(p.tab);
+    if (p.tab == 2) {
+      artwork = Artwork.still(drawing);
+      preview.setBitmap(drawing);
+    } else if (media != null) preview.setArtwork(media);
+    else preview.setBitmap(blank(width, height));
+    dimensionLabel.setText(width + " × " + height + " pixels · project");
+  }
+
+  void saveUpdateRecovery() throws Exception {
+    saveDraft();
+    JSONObject project = captureProject().json();
+    atomicWrite(
+        new File(getFilesDir(), "update-recovery.lcdpanel"),
+        project.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private void restoreUpdateRecovery() {
+    File recovery = new File(getFilesDir(), "update-recovery.lcdpanel");
+    if (!recovery.isFile()) return;
+    PanelProject[] project = new PanelProject[1];
+    Artwork[] media = new Artwork[1];
+    run(
+        "Recovering design after update",
+        () -> {
+          try (InputStream in = new FileInputStream(recovery)) {
+            project[0] =
+                PanelProject.parse(
+                    new JSONObject(
+                        new String(
+                            Artwork.read(in, 45_000_000),
+                            java.nio.charset.StandardCharsets.UTF_8)));
+          }
+          if (project[0].media != null)
+            media[0] =
+                Artwork.image(
+                    project[0].media, project[0].width, project[0].height, project[0].fit);
+        },
+        () -> {
+          applyProject(project[0], media[0]);
+          recovery.delete();
+          if (tab == 0) prepare(false);
+        });
+  }
+
   @Override
   protected void onPause() {
     super.onPause();
+    saveDraft();
+  }
+
+  private void saveDraft() {
+    try {
+      getPreferences(0)
+          .edit()
+          .putString("textColors", PanelProject.colorsJson(textColors).toString())
+          .putBoolean("bold", boldText.isChecked())
+          .putInt("font", textFont.getSelectedItemPosition())
+          .apply();
+    } catch (Exception ignored) {
+    }
     getPreferences(0)
         .edit()
         .putString("message", message.getText().toString())
@@ -1214,6 +1668,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     destroyed = true;
+    online.close();
     stopScan(false);
     if (task != null) task.cancel(true);
     panel.close();

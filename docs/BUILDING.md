@@ -31,3 +31,28 @@ Use the SDK's `apksigner verify --verbose --print-certs <apk>` to verify the dis
 Instrumentation tests require a booted emulator or an explicitly selected development phone. They test local rendering, GIF preservation, GIF decode/timing/colors, image scaling, navigation, and offline-send handling. They never write to a physical panel.
 
 CI builds a debug artifact and runs protocol tests and lint. Actual Bluetooth compatibility requires the manual hardware checklist; CI does not prove it.
+
+## Optional live-download test
+
+The normal suite does not require GitHub access. To test the real shared artwork pack and published APK on an emulator, build/install the debug and test APKs and explicitly enable the online test:
+
+```powershell
+./gradlew.bat assembleDebug assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e online true -e class com.digitalrcs.lcdpanel.OnlineIntegrationTest com.digitalrcs.lcdpanel.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+This downloads the shared collection, verifies the ZIP and each artwork/thumbnail hash, loads all 843 items, downloads/verifies the release APK, and checks that the release APK is rejected as an update for the separate debug package. It never contacts a physical panel.
+
+## Installer regression fixture
+
+For a full update test on a disposable emulator, build a private lower-version fixture with the same persistent signing key:
+
+```powershell
+./gradlew.bat assembleRelease '-PtestVersionCode=1' '-PtestVersionName=0.1.1-preview.1'
+```
+
+The version properties are only for test fixtures. Do not publish that APK. Install it on the emulator before the real higher-version build, then use its Updates screen against the published release. Verify the per-source installation permission, Android's confirmation dialog, same-key upgrade, version change, and preservation of saved designs/library/editor state. The original 0.1 release does not contain an updater; users install 0.2 manually once. Normal release builds must omit both test-version properties and increment `versionCode` for every new release.
+
+The synthetic video test asset was generated with FFmpeg `testsrc2=size=192x40:rate=10:duration=1`, H.264, `-bf 0`, and `yuv420p`. Disabling B-frames avoids Android 13 interpreting the MP4 edit-list duration as 1.1 seconds.

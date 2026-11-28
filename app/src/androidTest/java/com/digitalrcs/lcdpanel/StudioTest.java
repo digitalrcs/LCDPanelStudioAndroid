@@ -98,11 +98,9 @@ public class StudioTest {
     byte[] b = GifEncoder.encode(96, 20, Arrays.asList(new byte[5760], new byte[5760]), 100);
     Artwork a = Artwork.image(b, 96, 20, 0);
     assertTrue(Arrays.equals(b, a.resource));
-    try {
-      Artwork.image(b, 48, 20, 0);
-      fail("Expected dimension error");
-    } catch (IllegalArgumentException expected) {
-    }
+    Artwork resized = Artwork.image(b, 48, 20, 0);
+    assertEquals(48, resized.width);
+    assertEquals(2, GifInfo.read(resized.resource).delays.size());
   }
 
   @Test

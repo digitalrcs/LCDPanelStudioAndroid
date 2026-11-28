@@ -14,7 +14,7 @@ try {
     & .\gradlew.bat @tasks --console=plain
     if ($LASTEXITCODE -ne 0) { throw 'Android build or validation failed' }
     New-Item -ItemType Directory -Path artifacts -Force | Out-Null
-    $name = if ($Release) { 'LCDPanelStudio-Android-0.1.0-preview.1.apk' } else { 'LCDPanelStudio-Android-debug.apk' }
+    $name = if ($Release) { 'LCDPanelStudio-Android-0.2.0-preview.1.apk' } else { 'LCDPanelStudio-Android-debug.apk' }
     $lower = $variant.ToLowerInvariant()
     Copy-Item "app/build/outputs/apk/$lower/app-$lower.apk" "artifacts/$name" -Force
     $hash = (Get-FileHash "artifacts/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
