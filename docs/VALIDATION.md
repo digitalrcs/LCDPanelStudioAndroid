@@ -11,6 +11,10 @@ Development environment: Windows, JDK 21, Android Gradle Plugin 8.9.2, Gradle 8.
 - Release signing verified with Android `apksigner`. Certificate SHA-256: `bed0e0405d973db0738e7b69abe340273bc938a2ef08c64d5acf4a8bbdddda30` (same identity as 0.1).
 - Earlier 0.1 release checks covered portrait/landscape layout, saved-design reopening, and drawing persistence across backgrounding, force-stop, and in-place signed installation.
 
+- **Published-APK installer flow passed on Android 13:** a private same-key lower-version fixture found and downloaded public `v0.2.0-preview.1`, verified it, opened the per-source installation permission, and launched Android's update confirmation. Android reported “App installed”; the installed package reported versionCode 2 / versionName 0.2.0-preview.1. Reopening restored the editable rainbow-text project. Saved designs reopened and all 843 library entries remained installed. This fixture tests the updater introduced in 0.2; the original 0.1 still requires one manual APK installation.
+- Manual emulator UI checks: selected-all rainbow colors, named design save/reopen, live library download, loading a library animation with Wi-Fi/mobile data disabled, and post-update current-version check. Screenshots: [letter colors](studio-colors.png), [library](studio-library.png), [updates](studio-updates.png).
+- [GitHub CI passed for the released source](https://github.com/digitalrcs/LCDPanelStudioAndroid/actions/runs/46095641736): unit tests, lint, and debug APK build. Published APK SHA-256: `6c6fe9065074dab30cfc488033c37342859d1c1f95be4f23e1793274a8a2eba1`.
+
 The JVM byte fixtures are checked against the Windows implementation. Android's decoder independently validates generated GIF timing and pixels. Software checks and successful command acknowledgments do not prove correct physical-panel display behavior.
 
 ## Physical-phone checklist — not yet performed
