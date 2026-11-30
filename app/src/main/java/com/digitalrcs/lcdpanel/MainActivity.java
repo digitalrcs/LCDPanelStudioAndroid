@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
   private Bitmap drawing;
   private byte[] imageBytes;
   private TextColors textColors = new TextColors(0);
-  private EditText letterColor;
+
   private OnlineFeatures online;
   private Switch boldText;
   private Spinner textFont;
@@ -184,6 +184,16 @@ public final class MainActivity extends Activity {
     message.setMaxLines(3);
     message.setFilters(new InputFilter[] {new InputFilter.LengthFilter(500)});
     message.setSelectAllOnFocus(false);
+    message.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    message.setImeActionLabel("Color letters", android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    message.setOnEditorActionListener(
+        (v, action, event) -> {
+          if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+            colorLetters();
+            return true;
+          }
+          return false;
+        });
     textColors = new TextColors(message.length());
     message.addTextChangedListener(
         new TextWatcher() {
@@ -197,6 +207,7 @@ public final class MainActivity extends Activity {
             updateTextSpans();
           }
         });
+    p.addView(button("Color letters…", this::colorLetters));
     p.addView(message);
     LinearLayout colors = row();
     foreground = input("Text color", "#65E4BA", false);
@@ -227,27 +238,6 @@ public final class MainActivity extends Activity {
     p.addView(scrolling);
     p.addView(button("Update preview", () -> prepare(false)));
     p.addView(button("Save design to phone", this::saveDesign));
-    p.addView(label("Color selected letters", 18, INK));
-    p.addView(
-        label(
-            "Select part of the message, or place the cursor on a letter. At the end, the last"
-                + " letter is used.",
-            13,
-            MUTED));
-    letterColor = input("Selected-letter color", "#FF4545", false);
-    p.addView(letterColor);
-    p.addView(button("Choose letter color…", () -> chooseColor(letterColor)));
-    p.addView(button("Apply to letters", () -> applyLetters(0)));
-    p.addView(button("Apply to backgrounds", () -> applyLetters(1)));
-    p.addView(button("Rainbow letters", () -> applyLetters(2)));
-    p.addView(button("Use defaults for selection", () -> applyLetters(3)));
-    p.addView(
-        button(
-            "Select all letters",
-            () -> {
-              message.requestFocus();
-              message.selectAll();
-            }));
     return p;
   }
 
@@ -1459,32 +1449,29 @@ public final class MainActivity extends Activity {
         a.width + " × " + a.height + " pixels · " + a.resource.length + " bytes");
   }
 
-  private void chooseColor(EditText target) {
-    String[] colors = {
-      "#FF4545", "#FFA43A", "#FFE54F", "#65E4BA", "#43B6FF", "#BB82FF", "#FF70CB", "#FFFFFF",
-      "#000000"
-    };
-    new AlertDialog.Builder(this)
-        .setTitle("Choose a color")
-        .setItems(
-            new String[] {
-              "Red", "Orange", "Yellow", "Mint", "Blue", "Purple", "Pink", "White", "Black"
-            },
-            (d, i) -> target.setText(colors[i]))
-        .setNegativeButton("Cancel", null)
-        .show();
-  }
-
-  private void applyLetters(int mode) {
+  private void colorLetters() {
+    if (busy) return;
     safe(
         () -> {
           String text = message.getText().toString();
-          int start = message.getSelectionStart(), end = message.getSelectionEnd();
-          if (mode == 2) textColors.rainbow(text, start, end);
-          else if (mode == 3) textColors.reset(text, start, end);
-          else textColors.apply(text, start, end, parseColor(letterColor), mode == 1);
-          updateTextSpans();
-          prepare(false);
+          if (text.isEmpty()) {
+            status("Type a message before coloring letters.");
+            return;
+          }
+          new LetterColorDialog(
+                  this,
+                  text,
+                  textColors,
+                  message.getSelectionStart(),
+                  message.getSelectionEnd(),
+                  parseColor(foreground),
+                  parseColor(background),
+                  colors -> {
+                    textColors = colors;
+                    updateTextSpans();
+                    prepare(false);
+                  })
+              .open(this);
         });
   }
 

@@ -32,3 +32,11 @@ Use a powered compatible panel and close all other controller apps. Start with t
 9. Visually check clock, countdown, stopwatch, scoreboard, microphone mode, and color cycle; these are firmware-dependent.
 
 Physical BLE transfer speed/reliability, storage capacity, retention, and native modes remain unverified on Android until these checks are performed. The app is distributed as a **prerelease**, not as a hardware-validated stable release.
+
+## 0.2.1 keyboard-free letter coloring
+
+Text entry and letter coloring are separate. `LetterColorDialog` has no editable text controls, hides the current input method, and sets `FLAG_ALT_FOCUSABLE_IM`. Apply/Cancel remain outside the scroll area. Letter selection uses grapheme boundaries, spans all pages, and edits a copy until Apply. Custom colors use RGB sliders.
+
+This follows Android's [dialog and keyboard guidance](https://developer.android.com/develop/ui/views/touch-and-input/keyboard-input/visibility). The local legacy-app reference used separate popup state for color/effects and a touch-based canvas color picker; it did not establish the same native selected-letter workflow. The new Android implementation is independent and includes no copied legacy app source.
+
+Validation for 0.2.1: 21 JVM tests and 18 Android instrumentation tests passed on API 33 (the opt-in network integration test was skipped). Added tests cover preserving an initial range, cancellation without committing, choosing a background on the second page, emoji/combining-mark boundaries, rainbow and reset. Release lint: zero errors. Signed with the existing publisher certificate; APK SHA-256: `4102700c7d5c575382ddf7a2d810f21f90e22249a982538bb71e0358b71c204d`.

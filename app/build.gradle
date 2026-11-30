@@ -6,8 +6,8 @@ android {
         applicationId 'com.digitalrcs.lcdpanel'
         minSdk 26
         targetSdk 35
-        versionCode ((project.findProperty('testVersionCode') ?: '2').toString().toInteger())
-        versionName (project.findProperty('testVersionName') ?: '0.2.0-preview.1')
+        versionCode ((project.findProperty('testVersionCode') ?: '3').toString().toInteger())
+        versionName (project.findProperty('testVersionName') ?: '0.2.1-preview.1')
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

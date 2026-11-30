@@ -16,7 +16,7 @@ The apps use the same panel protocol and downloadable artwork collection. Connec
 ## Install and update
 
 1. On **Android 8.0 or newer**, open [Android releases](https://github.com/digitalrcs/LCDPanelStudioAndroid/releases).
-2. Download `LCDPanelStudio-Android-0.2.0-preview.1.apk` and open it. Choose the APK asset, not the source-code ZIP.
+2. Download `LCDPanelStudio-Android-0.2.1-preview.1.apk` and open it. Choose the APK asset, not the source-code ZIP.
 3. If asked, allow your browser or file manager to **install unknown apps**.
 4. Open **LCD Panel Studio**. This is a preview for physical-device testing, not a Google Play listing.
 
@@ -54,7 +54,7 @@ Keep the app in the foreground during transfers and downloads. Cancel or backgro
 
 ### Color selected letters
 
-Long-press the message and adjust the selection handles, or use **Select all letters**. Enter a hex color or tap **Choose letter color…**, then **Apply to letters** or **Apply to backgrounds**. **Rainbow letters** assigns colors across the selection. With no selection, the character at the cursor is changed (the last character at the end). **Use defaults for selection** removes overrides. Colors work in both still and scrolling messages.
+Tap **Color letters…** above the message, or use the keyboard **Color letters / Done** action after typing. The separate color workspace hides the keyboard. Tap letter tiles to select/deselect them, or use **Select all** / **Clear selection**. With no text selection, all letters start selected; an existing selection is preserved. Long messages have 30-letter pages. Tap a color swatch, choose **Custom color…** for RGB sliders, or turn on **Color letter backgrounds**. **Rainbow** and **Reset colors** affect selected letters. **Apply colors** saves the changes and refreshes the preview; **Cancel** or Back discards them. No keyboard is needed for selection or color changes.
 
 ### Download the artwork library
 
